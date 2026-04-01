@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>감정 분석기</title>
+    <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #0f0f1a;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        h1 {
+            margin: 24px 0 8px;
+            font-size: 1.6rem;
+            background: linear-gradient(135deg, #6ee7b7, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .subtitle {
+            font-size: 0.85rem;
+            color: #888;
+            margin-bottom: 20px;
+        }
+
+        #status {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            margin-bottom: 12px;
+            background: #1a1a2e;
+            border: 1px solid #333;
+        }
+        #status.loading { border-color: #f59e0b; color: #f59e0b; }
+        #status.ready   { border-color: #10b981; color: #10b981; }
+        #status.error   { border-color: #ef4444; color: #ef4444; }
+
+        .video-container {
+            position: relative;
+            width: 640px;
+            max-width: 95vw;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 0 40px rgba(59, 130, 246, 0.15);
+            background: #1a1a2e;
+        }
+
+        video, canvas {
+            display: block;
+            width: 100%;
+            border-radius: 16px;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        .controls {
+            margin: 20px 0;
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        button {
+            padding: 12px 28px;
+            border: none;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        #startBtn {
+            background: linear-gradient(135deg, #3b82f6, #6366f1);
+            color: white;
+        }
+        #startBtn:hover { transform: translateY(-2px); box-shadow: 0 4px 20px rgba(59,130,246,0.4); }
+        #startBtn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+
+        #analyzeBtn {
+            background: linear-gradient(135deg, #10b981, #06b6d4);
+            color: white;
+        }
+        #analyzeBtn:hover { transform: translateY(-2px); box-shadow: 0 4px 20px rgba(16,185,129,0.4); }
+        #analyzeBtn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+
+        #continuousBtn {
+            background: linear-gradient(135deg, #f59e0b, #ef4444);
+            color: white;
+        }
+        #continuousBtn:hover { transform: translateY(-2px); box-shadow: 0 4px 20px rgba(245,158,11,0.4); }
+        #continuousBtn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+        #continuousBtn.active {
+            box-shadow: 0 0 20px rgba(245,158,11,0.6);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { box-shadow: 0 0 20px rgba(245,158,11,0.4); }
+            50% { box-shadow: 0 0 30px rgba(245,158,11,0.7); }
+        }
+
+        .results-panel {
+            width: 640px;
+            max-width: 95vw;
+            margin: 20px 0 40px;
+            padding: 24px;
+            background: #1a1a2e;
+            border-radius: 16px;
+            border: 1px solid #2a2a3e;
+            display: none;
+        }
+
+        .results-panel.visible { display: block; }
+
+        .results-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+            margin-bottom: 16px;
+            color: #6ee7b7;
+        }
+
+        .dominant-emotion {
+            text-align: center;
+            padding: 16px;
+            margin-bottom: 16px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(59,130,246,0.1), rgba(99,102,241,0.1));
+            border: 1px solid rgba(59,130,246,0.3);
+        }
+
+        .dominant-emoji {
+            font-size: 3rem;
+            margin-bottom: 4px;
+        }
+
+        .dominant-label {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: #93c5fd;
+        }
+
+        .dominant-confidence {
+            font-size: 0.85rem;
+            color: #888;
+            margin-top: 4px;
+        }
+
+        .emotion-bar-container {
+            margin: 8px 0;
+        }
+
+        .emotion-bar-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            margin-bottom: 4px;
+        }
+
+        .emotion-bar-track {
+            height: 8px;
+            background: #2a2a3e;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .emotion-bar-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.4s ease;
+        }
+
+        .no-face {
+            text-align: center;
+            padding: 20px;
+            color: #888;
+            font-size: 0.95rem;
+        }
+
+        @media (max-width: 680px) {
+            .video-container, .results-panel { width: 95vw; }
+            h1 { font-size: 1.3rem; }
+        }
+    </style>
+</head>
+<body>
+
+<h1>AI 감정 분석기</h1>
+<p class="subtitle">카메라를 통해 실시간으로 표정을 분석합니다</p>
+
+<div id="status" class="loading">모델 로딩 중...</div>
+
+<div class="video-container">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="overlay"></canvas>
+</div>
+
+<div class="controls">
+    <button id="startBtn" disabled>카메라 시작</button>
+    <button id="analyzeBtn" disabled>감정 분석</button>
+    <button id="continuousBtn" disabled>연속 분석</button>
+</div>
+
+<div class="results-panel" id="results">
+    <div class="results-title">분석 결과</div>
+    <div id="resultsContent"></div>
+</div>
+
+<script>
+const EMOTION_MAP = {
+    neutral:   { ko: '무표정',  emoji: '😐', color: '#94a3b8' },
+    happy:     { ko: '행복',    emoji: '😊', color: '#fbbf24' },
+    sad:       { ko: '슬픔',    emoji: '😢', color: '#60a5fa' },
+    angry:     { ko: '분노',    emoji: '😠', color: '#ef4444' },
+    fearful:   { ko: '두려움',  emoji: '😨', color: '#a78bfa' },
+    disgusted: { ko: '혐오',    emoji: '🤢', color: '#34d399' },
+    surprised: { ko: '놀람',    emoji: '😲', color: '#fb923c' },
+};
+
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/';
+
+const video       = document.getElementById('video');
+const overlay     = document.getElementById('overlay');
+const statusEl    = document.getElementById('status');
+const startBtn    = document.getElementById('startBtn');
+const analyzeBtn  = document.getElementById('analyzeBtn');
+const contBtn     = document.getElementById('continuousBtn');
+const resultsDiv  = document.getElementById('results');
+const resultsCont = document.getElementById('resultsContent');
+
+let modelsLoaded  = false;
+let cameraStarted = false;
+let continuousMode = false;
+let animFrame      = null;
+
+/* ── 모델 로드 ───────────────────────────── */
+async function loadModels() {
+    try {
+        statusEl.textContent = '모델 로딩 중... (최초 1회, 약 10-20초)';
+        statusEl.className = 'loading';
+
+        await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+        await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+        await faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL);
+
+        modelsLoaded = true;
+        statusEl.textContent = '모델 로드 완료 — 카메라를 시작하세요';
+        statusEl.className = 'ready';
+        startBtn.disabled = false;
+    } catch (e) {
+        console.error(e);
+        statusEl.textContent = '모델 로드 실패: ' + e.message;
+        statusEl.className = 'error';
+    }
+}
+
+/* ── 카메라 ──────────────────────────────── */
+startBtn.addEventListener('click', async () => {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+        });
+        video.srcObject = stream;
+        await video.play();
+
+        overlay.width  = video.videoWidth;
+        overlay.height = video.videoHeight;
+
+        cameraStarted = true;
+        startBtn.disabled   = true;
+        analyzeBtn.disabled = false;
+        contBtn.disabled    = false;
+
+        statusEl.textContent = '카메라 활성화됨 — 분석 버튼을 누르세요';
+    } catch (e) {
+        statusEl.textContent = '카메라 접근 실패: ' + e.message;
+        statusEl.className = 'error';
+    }
+});
+
+/* ── 단일 분석 ───────────────────────────── */
+analyzeBtn.addEventListener('click', async () => {
+    if (!cameraStarted || !modelsLoaded) return;
+    if (continuousMode) toggleContinuous();
+    analyzeBtn.disabled = true;
+    statusEl.textContent = '분석 중...';
+    await detectAndDraw();
+    analyzeBtn.disabled = false;
+    statusEl.textContent = '분석 완료';
+    statusEl.className = 'ready';
+});
+
+/* ── 연속 분석 ───────────────────────────── */
+contBtn.addEventListener('click', () => toggleContinuous());
+
+function toggleContinuous() {
+    continuousMode = !continuousMode;
+    contBtn.classList.toggle('active', continuousMode);
+    contBtn.textContent = continuousMode ? '분석 중지' : '연속 분석';
+
+    if (continuousMode) {
+        statusEl.textContent = '연속 분석 모드 활성화';
+        continuousLoop();
+    } else {
+        cancelAnimationFrame(animFrame);
+        statusEl.textContent = '연속 분석 중지됨';
+    }
+}
+
+async function continuousLoop() {
+    if (!continuousMode) return;
+    await detectAndDraw();
+    animFrame = requestAnimationFrame(continuousLoop);
+}
+
+/* ── 감지 & 렌더 ─────────────────────────── */
+async function detectAndDraw() {
+    const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
+    const detections = await faceapi.detectAllFaces(video, options)
+        .withFaceLandmarks(true)
+        .withFaceExpressions();
+
+    const ctx = overlay.getContext('2d');
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+    if (!detections.length) {
+        showNoFace();
+        return;
+    }
+
+    const displaySize = { width: overlay.width, height: overlay.height };
+    const resized = faceapi.resizeResults(detections, displaySize);
+
+    resized.forEach(det => {
+        const { x, y, width, height } = det.detection.box;
+
+        /* 얼굴 박스 */
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, width, height);
+
+        /* 주요 감정 라벨 */
+        const sorted = Object.entries(det.expressions).sort((a, b) => b[1] - a[1]);
+        const [topKey, topVal] = sorted[0];
+        const info = EMOTION_MAP[topKey] || { ko: topKey, emoji: '❓', color: '#fff' };
+
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(x, y - 28, width, 26);
+        ctx.fillStyle = info.color;
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(`${info.emoji} ${info.ko} ${(topVal * 100).toFixed(0)}%`, x + 6, y - 10);
+    });
+
+    showResults(resized[0].expressions);
+}
+
+/* ── 결과 패널 ───────────────────────────── */
+function showResults(expressions) {
+    const sorted = Object.entries(expressions).sort((a, b) => b[1] - a[1]);
+    const [topKey, topVal] = sorted[0];
+    const info = EMOTION_MAP[topKey] || { ko: topKey, emoji: '❓', color: '#fff' };
+
+    let html = `
+        <div class="dominant-emotion">
+            <div class="dominant-emoji">${info.emoji}</div>
+            <div class="dominant-label">${info.ko}</div>
+            <div class="dominant-confidence">신뢰도 ${(topVal * 100).toFixed(1)}%</div>
+        </div>`;
+
+    sorted.forEach(([key, val]) => {
+        const e = EMOTION_MAP[key] || { ko: key, emoji: '', color: '#888' };
+        const pct = (val * 100).toFixed(1);
+        html += `
+        <div class="emotion-bar-container">
+            <div class="emotion-bar-label">
+                <span>${e.emoji} ${e.ko}</span><span>${pct}%</span>
+            </div>
+            <div class="emotion-bar-track">
+                <div class="emotion-bar-fill" style="width:${pct}%;background:${e.color}"></div>
+            </div>
+        </div>`;
+    });
+
+    resultsCont.innerHTML = html;
+    resultsDiv.classList.add('visible');
+}
+
+function showNoFace() {
+    resultsCont.innerHTML = '<div class="no-face">얼굴이 감지되지 않았습니다.<br>카메라에 얼굴이 보이도록 위치를 조정해 주세요.</div>';
+    resultsDiv.classList.add('visible');
+}
+
+/* ── 초기화 ──────────────────────────────── */
+window.addEventListener('DOMContentLoaded', loadModels);
+</script>
+</body>
+</html>
